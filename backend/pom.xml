@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.segara</groupId>
+  <artifactId>segara-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>Segara</name>
+  <description>Corporate treasury backend — double-entry ledger, payments, reconciliation.</description>
+  <url>https://github.com/WahyuFauzi/segara</url>
+
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/licenses/MIT</url>
+    </license>
+  </licenses>
+
+  <modules>
+    <module>segara-domain</module>
+    <module>segara-core</module>
+    <module>segara-app</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+    <spring-boot.version>3.4.5</spring-boot.version>
+    <springdoc.version>2.7.0</springdoc.version>
+    <testcontainers.version>1.21.4</testcontainers.version>
+    <jjwt.version>0.12.6</jjwt.version>
+    <logstash-logback-encoder.version>8.0</logstash-logback-encoder.version>
+
+    <jacoco.version>0.8.14</jacoco.version>
+    <!-- Minimum LINE coverage for segara-domain and segara-core. -->
+    <coverage.minimum>0.80</coverage.minimum>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <!--
+        Testcontainers is imported before the Spring Boot BOM so its newer
+        version wins: Spring Boot 3.4 manages 1.20.x, whose docker-java client
+        negotiates Docker API 1.32 and is rejected by recent Docker engines
+        (minimum 1.40). First declaration wins for overlapping management.
+      -->
+      <dependency>
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers-bom</artifactId>
+        <version>${testcontainers.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.springdoc</groupId>
+        <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        <version>${springdoc.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+          <configuration>
+            <release>${maven.compiler.release}</release>
+            <parameters>true</parameters>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.2</version>
+        </plugin>
+        <plugin>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-maven-plugin</artifactId>
+          <version>${spring-boot.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>org.jacoco</groupId>
+          <artifactId>jacoco-maven-plugin</artifactId>
+          <version>${jacoco.version}</version>
+          <configuration>
+            <!--
+              Coverage is measured on behaviour, not on plumbing. Pure identifier
+              value objects and exception types carry no logic worth asserting;
+              they are excluded everywhere so the threshold reflects testable
+              domain/core behaviour.
+            -->
+            <excludes>
+              <exclude>io/segara/domain/common/**</exclude>
+              <exclude>io/segara/domain/exceptions/**</exclude>
+            </excludes>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+
+    <plugins>
+      <!--
+        Instrument tests in every module and render an HTML report at
+        target/site/jacoco/index.html. The per-module `check` goal (domain and
+        core only) enforces the coverage threshold on `mvn verify`.
+      -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -1,0 +1,5 @@
+date,reference,amount,description
+2026-10-01,OB-1,1000.00,Opening balance
+2026-10-02,PAY-1,-150.00,Supplier payment
+2026-10-03,IN-1,50.00,Interest received
+2026-10-04,BANK-FEE,-25.00,Account maintenance fee

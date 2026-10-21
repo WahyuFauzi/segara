@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: segara
+  profiles:
+    default: h2
+  jpa:
+    open-in-view: false
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  sql:
+    init:
+      mode: never
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    enabled: ${SEGARA_TRACING_ENABLED:false}
+    sampling:
+      probability: ${SEGARA_TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+segara:
+  auth:
+    secret: ${SEGARA_AUTH_SECRET:dev-only-segara-auth-secret-change-me-0123456789abcdef}
+    token-ttl-minutes: 60
+    seed-enabled: true
+  security:
+    hsts-enabled: false
+  outbox:
+    enabled: false
+    poll-interval-ms: 2000
