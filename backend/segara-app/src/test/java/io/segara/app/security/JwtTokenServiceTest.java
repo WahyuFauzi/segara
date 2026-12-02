@@ -1,7 +1,7 @@
 package io.segara.app.security;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.nimbusds.jose.proc.SecurityContext;
 import io.segara.app.config.SegaraProperties;
 import io.segara.core.port.AuthPrincipal;
 import io.segara.domain.common.TenantId;
@@ -10,11 +10,17 @@ import io.segara.domain.exceptions.UnauthorizedException;
 import io.segara.domain.identity.Role;
 import io.segara.domain.identity.User;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Date;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,6 +30,8 @@ class JwtTokenServiceTest {
 
     private static final String SECRET =
             "unit-test-secret-that-is-at-least-32-bytes-long";
+    private static final String OTHER_SECRET =
+            "a-different-secret-that-is-also-32-bytes!";
     private static final TenantId TENANT = TenantId.random();
 
     private static SegaraProperties properties(String secret, long ttlMinutes) {
@@ -41,8 +49,23 @@ class JwtTokenServiceTest {
         return User.create(TENANT, "jwt-user", "hash", Role.ADMIN, Instant.now());
     }
 
-    private static SecretKey key(String secret) {
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    private static String token(
+            String subject, String tenantId, String role, Instant expiresAt, String secret) {
+        SecretKey key = new SecretKeySpec(
+                secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        JwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<SecurityContext>(key));
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
+                .subject(subject)
+                .expiresAt(expiresAt);
+        if (tenantId != null) {
+            claims.claim("tenantId", tenantId);
+        }
+        if (role != null) {
+            claims.claim("role", role);
+        }
+        return encoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(MacAlgorithm.HS256).build(),
+                claims.build())).getTokenValue();
     }
 
     @Test
@@ -67,13 +90,12 @@ class JwtTokenServiceTest {
     @Test
     void rejectsExpiredTokens() {
         User user = user();
-        String expired = Jwts.builder()
-                .subject(user.id().value().toString())
-                .claim("tenantId", user.tenantId().value().toString())
-                .claim("role", user.role().name())
-                .expiration(Date.from(Instant.now().minusSeconds(60)))
-                .signWith(key(SECRET))
-                .compact();
+        String expired = token(
+                user.id().value().toString(),
+                user.tenantId().value().toString(),
+                user.role().name(),
+                Instant.now().minusSeconds(60),
+                SECRET);
 
         UnauthorizedException error = assertThrows(
                 UnauthorizedException.class, () -> service().validate(expired));
@@ -83,13 +105,12 @@ class JwtTokenServiceTest {
 
     @Test
     void rejectsTokensSignedWithAnotherKey() {
-        String forged = Jwts.builder()
-                .subject(UserId.random().value().toString())
-                .claim("tenantId", TENANT.value().toString())
-                .claim("role", Role.ADMIN.name())
-                .expiration(Date.from(Instant.now().plusSeconds(600)))
-                .signWith(key("a-different-secret-that-is-also-32-bytes!"))
-                .compact();
+        String forged = token(
+                UserId.random().value().toString(),
+                TENANT.value().toString(),
+                Role.ADMIN.name(),
+                Instant.now().plusSeconds(600),
+                OTHER_SECRET);
 
         assertThrows(UnauthorizedException.class, () -> service().validate(forged));
     }
@@ -119,11 +140,12 @@ class JwtTokenServiceTest {
 
     @Test
     void rejectsTokensWithoutTheRequiredClaims() {
-        String incomplete = Jwts.builder()
-                .subject(UserId.random().value().toString())
-                .expiration(Date.from(Instant.now().plusSeconds(600)))
-                .signWith(key(SECRET))
-                .compact();
+        String incomplete = token(
+                UserId.random().value().toString(),
+                null,
+                null,
+                Instant.now().plusSeconds(600),
+                SECRET);
 
         UnauthorizedException error = assertThrows(
                 UnauthorizedException.class, () -> service().validate(incomplete));

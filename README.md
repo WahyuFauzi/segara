@@ -4,7 +4,7 @@
 
 Segara is an open-source reference implementation of a **corporate treasury / cash-management backend**: a double-entry ledger with idempotent, approval-gated payments, bulk CSV payment files, and reconciliation against imported CSV bank statements — with settlement behind a pluggable rail interface.
 
-It exists to demonstrate production-grade financial engineering with **Java 21 + Spring Boot 3**, a thin **SolidJS** admin UI, and a **Google Cloud** deployment. It is **not** a bank, and it never handles real money.
+It exists to demonstrate production-grade financial engineering with **Java 21 + Spring Boot 3**, a thin **SolidJS** admin UI, and a planned **Google Cloud** deployment (not built yet). It is **not** a bank, and it never handles real money.
 
 > **Name:** *Segara* comes from *sajaratun* — "tree." The ledger is the organization's financial tree: every transaction is a ring in its history, and the structure grows as the company grows.
 
@@ -25,8 +25,7 @@ This is a **portfolio project** built to demonstrate the patterns that financial
 - Double-entry accounting with derived balances
 - Idempotent money movement
 - Maker-checker (four-eyes) approvals
-- Holds / available balance
-- Transactional outbox over dual writes
+- Transactional outbox over dual writes (Kafka publishing is roadmap)
 - Reconciliation of ledger vs. external statement
 - Bulk payment file ingestion
 - Auditability
@@ -54,8 +53,8 @@ flowchart LR
     end
 
     API --> PG[("PostgreSQL")]
-    OUTBOX --> KAFKA[["Apache Kafka"]]
-    API --> REDIS[("Redis<br/>local only")]
+    OUTBOX -.->|roadmap: publish| KAFKA[["Apache Kafka"]]
+    API -.->|roadmap| REDIS[("Redis")]
 ```
 
 **Module boundaries**
@@ -75,12 +74,12 @@ flowchart LR
 | Language | Java 21 |
 | Backend | Spring Boot 3.4, Spring Data JPA, Spring Security (JWT + BCrypt), Flyway |
 | Database | PostgreSQL 16 |
-| Events | Apache Kafka (KRaft mode), transactional outbox |
-| Cache / locks | Redis (local only) |
+| Events | Transactional outbox (written in the same transaction; the publisher currently logs and marks rows). Kafka (KRaft) publishing is roadmap |
+| Cache / locks | Redis is roadmap (in `docker-compose.yml`, not used by the code yet) |
 | Frontend | SolidJS + Vite + TypeScript |
 | Testing | JUnit 5, Testcontainers, JaCoCo |
 | Observability | Micrometer, OpenTelemetry |
-| Hosting | Google Cloud: Cloud Run, Cloud SQL, Firebase Hosting |
+| Hosting | Planned: Google Cloud (Cloud Run, Cloud SQL, Firebase Hosting). Not deployed yet |
 | License | MIT |
 
 ---
@@ -115,6 +114,24 @@ make backend-postgres
 Flyway applies `V1__schema.sql`, `V2__reconciliation.sql`, `V3__auth.sql` and
 `V4__payment_batch.sql` (tenants, users, seed accounts, statement/reconciliation tables and bulk
 payment batches).
+
+### Option C — Neon Postgres (managed; the same database as prod)
+
+The repo-root `.env` (git-ignored) holds the Neon JDBC URL, credentials and JWT secret. The same
+database backs the production deploy, so anything you create locally also shows up in prod.
+
+```bash
+# API on http://localhost:8080, running the `postgres` profile against Neon
+make backend-neon
+
+# UI on http://localhost:5173 (separate terminal)
+make frontend
+```
+
+Flyway applies any pending migration on startup. Use Neon's **direct** endpoint (the host without
+`-pooler`) — Flyway takes a session-level advisory lock, which PgBouncer transaction pooling does
+not preserve. The VPS stack (`deploy/compose.yaml`) reads the same values from `deploy/.env` and
+no longer starts a local Postgres container.
 
 Useful endpoints:
 
@@ -572,7 +589,7 @@ segara/
 ├── docs/
 │   ├── adr/               # architecture decision records
 │   └── architecture.md
-├── deploy/                # Google Cloud deployment notes
+├── deploy/                # Google Cloud deployment notes (planned; empty)
 ├── docker-compose.yml     # Postgres + Kafka + Redis
 └── Makefile
 ```
@@ -594,7 +611,7 @@ segara/
 | Week | Scope |
 |------|-------|
 | 1 | Auth/RBAC (JWT, tenants, users, MAKER/CHECKER/ADMIN), accounts, double-entry ledger + tests — done |
-| 2 | Payments, idempotency, maker-checker approvals, holds, audit, outbox |
+| 2 | Payments, idempotency, maker-checker approvals, audit, outbox — done; holds (available balance) deferred |
 | 3 | Simulated fiat rail, reconciliation job, history/balance APIs — done |
 | 4 | Bulk CSV payment files (CSV statement import + reconciliation matching — done; bulk payment batches — done) |
 | 5 | SolidJS admin UI (login, accounts, payments, reconciliation — done), observability, hardening — done |

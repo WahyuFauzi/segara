@@ -35,8 +35,7 @@
     <spring-boot.version>3.4.5</spring-boot.version>
     <springdoc.version>2.7.0</springdoc.version>
     <testcontainers.version>1.21.4</testcontainers.version>
-    <jjwt.version>0.12.6</jjwt.version>
-    <logstash-logback-encoder.version>8.0</logstash-logback-encoder.version>
+    <native-build-tools.version>0.10.6</native-build-tools.version>
 
     <jacoco.version>0.8.14</jacoco.version>
     <!-- Minimum LINE coverage for segara-domain and segara-core. -->
@@ -94,6 +93,11 @@
           <groupId>org.springframework.boot</groupId>
           <artifactId>spring-boot-maven-plugin</artifactId>
           <version>${spring-boot.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>org.graalvm.buildtools</groupId>
+          <artifactId>native-maven-plugin</artifactId>
+          <version>${native-build-tools.version}</version>
         </plugin>
         <plugin>
           <groupId>org.jacoco</groupId>

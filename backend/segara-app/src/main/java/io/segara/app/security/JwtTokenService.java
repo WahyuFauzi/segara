@@ -1,9 +1,7 @@
 package io.segara.app.security;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.nimbusds.jose.proc.SecurityContext;
 import io.segara.app.config.SegaraProperties;
 import io.segara.core.port.AuthPrincipal;
 import io.segara.core.port.TokenService;
@@ -12,18 +10,33 @@ import io.segara.domain.common.UserId;
 import io.segara.domain.exceptions.UnauthorizedException;
 import io.segara.domain.identity.Role;
 import io.segara.domain.identity.User;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Date;
 import java.util.Objects;
 
 /**
- * HMAC-SHA JWT implementation of {@link TokenService}. The token carries the
- * user's id, tenant and role; the filter still reloads the user so disabled
- * accounts and role changes take effect immediately.
+ * HMAC-SHA JWT implementation of {@link TokenService} backed by Spring
+ * Security's Nimbus JOSE integration.
+ *
+ * <p>Nimbus signs and verifies directly through the JDK's JCA primitives and
+ * Spring Security ships GraalVM hints for it, so token handling needs no
+ * reflective class loading. The token carries the user's id, tenant and role;
+ * the filter still reloads the user so disabled accounts and role changes take
+ * effect immediately.
  */
 @Component
 public class JwtTokenService implements TokenService {
@@ -31,7 +44,8 @@ public class JwtTokenService implements TokenService {
     private static final String CLAIM_TENANT = "tenantId";
     private static final String CLAIM_ROLE = "role";
 
-    private final SecretKey key;
+    private final JwtEncoder encoder;
+    private final JwtDecoder decoder;
     private final long ttlSeconds;
 
     public JwtTokenService(SegaraProperties properties) {
@@ -41,7 +55,12 @@ public class JwtTokenService implements TokenService {
             throw new IllegalStateException(
                     "segara.auth.secret must be at least 32 bytes for HS256");
         }
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        SecretKey key = new SecretKeySpec(
+                secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        this.encoder = new NimbusJwtEncoder(new ImmutableSecret<SecurityContext>(key));
+        this.decoder = NimbusJwtDecoder.withSecretKey(key)
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
         this.ttlSeconds = properties.getAuth().getTokenTtlMinutes() * 60;
         if (ttlSeconds <= 0) {
             throw new IllegalStateException("segara.auth.token-ttl-minutes must be positive");
@@ -52,14 +71,15 @@ public class JwtTokenService implements TokenService {
     public String issue(User user) {
         Objects.requireNonNull(user, "user");
         Instant now = Instant.now();
-        return Jwts.builder()
+        JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject(user.id().value().toString())
                 .claim(CLAIM_TENANT, user.tenantId().value().toString())
                 .claim(CLAIM_ROLE, user.role().name())
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(ttlSeconds)))
-                .signWith(key)
-                .compact();
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(ttlSeconds))
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
     @Override
@@ -68,15 +88,11 @@ public class JwtTokenService implements TokenService {
             throw new UnauthorizedException("missing bearer token");
         }
         try {
-            Claims claims = Jwts.parser()
-                    .verifyWith(key)
-                    .build()
-                    .parseSignedClaims(token)
-                    .getPayload();
+            Jwt jwt = decoder.decode(token);
 
-            String subject = claims.getSubject();
-            String tenantId = claims.get(CLAIM_TENANT, String.class);
-            String role = claims.get(CLAIM_ROLE, String.class);
+            String subject = jwt.getSubject();
+            String tenantId = jwt.getClaimAsString(CLAIM_TENANT);
+            String role = jwt.getClaimAsString(CLAIM_ROLE);
             if (subject == null || tenantId == null || role == null) {
                 throw new UnauthorizedException("invalid bearer token");
             }
